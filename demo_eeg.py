@@ -35,6 +35,8 @@ T1_PATH = "/mnt/data/Professional/LMU/data/Finnpy20/raw_data/scans/T1.mgz"
 
 TGT_FS = 300
 
+TMP_PATH = "tmp_files/old/"
+
 def get_data():
     data = lbvd.run(DATA_PATH, verbose = "error")
     fs = data.info["sfreq"]
@@ -68,13 +70,13 @@ def main():
     # 3) Central elements only              #
     #########################################
     
-    if (os.path.exists("tmp_files/old/eeg_sen_cov") == False):
-        sen_cov = finnpy.src_rec.sen_cov.run(sensor_data.T, fs, COV_PATH, "EEG", np.ones(sensor_data.shape[0]), ch_names, ["eeg"] * 64,
+    if (os.path.exists(TMP_PATH + "eeg_sen_cov") == False or True):
+        sen_cov = finnpy.src_rec.sen_cov.run(sensor_data.T, fs, "EEG", ch_names, ["eeg"] * 64,
                                              fast_eigendecomp_path = "/mnt/data/Professional/projects/finnpy/latest/finnpy_ext_eigen_decomp/Debug/libfinnpy_ext_eigen_decomp.so",
-                                             float_sz = 256, overwrite = True)
-        dm.save(sen_cov, "tmp_files/old/eeg_sen_cov")
+                                             float_sz = 256)
+        dm.save(sen_cov, TMP_PATH + "eeg_sen_cov")
     else:
-        sen_cov = dm.load("tmp_files/old/eeg_sen_cov")
+        sen_cov = dm.load(TMP_PATH + "eeg_sen_cov")
     
     sensor_data = car.run(sensor_data)
     ds_sensor_data = list()
@@ -95,54 +97,52 @@ def main():
     # finnpy.src_rec.subj_to_fsavg.prepare(FS_PATH, ANATOMY_PATH, SUBJ_NAME) # Not needed here as demo uses FS average already
     #===========================================================================
     
-    if (os.path.exists("tmp_files/old/eeg_coreg") == False):
+    if (os.path.exists(TMP_PATH + "eeg_coreg") == False):
         (coreg, _) = finnpy.src_rec.coreg.run(SUBJ_NAME, ANATOMY_PATH, "EEG", rec_info = "1020") # Should be correct, need to re-check weights as 50/200 seem high
-        dm.save(coreg, "tmp_files/old/eeg_coreg")
+        dm.save(coreg, TMP_PATH + "eeg_coreg")
     else:
-        coreg = dm.load("tmp_files/old/eeg_coreg")
+        coreg = dm.load(TMP_PATH + "eeg_coreg")
     #finnpy.src_rec.coreg.plot_coregistration(coreg, "EEG", ANATOMY_PATH, SUBJ_NAME)    
     
-    if (os.path.exists("tmp_files/old/eeg_bem_mdl") == False):
+    if (os.path.exists(TMP_PATH + "eeg_bem_mdl") == False):
         bem_mdl = finnpy.src_rec.bem_mdl.run(FS_PATH, ANATOMY_PATH, SUBJ_NAME, "EEG", coreg)
-        dm.save(bem_mdl, "tmp_files/old/eeg_bem_mdl")
+        dm.save(bem_mdl, TMP_PATH + "eeg_bem_mdl")
     else:
-        bem_mdl = dm.load("tmp_files/old/eeg_bem_mdl")
+        bem_mdl = dm.load(TMP_PATH + "eeg_bem_mdl")
         
-    if (os.path.exists("tmp_files/old/eeg_cort_mdl") == False):
+    if (os.path.exists(TMP_PATH + "eeg_cort_mdl") == False):
         cort_mdl = finnpy.src_rec.cort_mdl.get(ANATOMY_PATH, SUBJ_NAME, "EEG", coreg, bem_mdl)
-        dm.save(cort_mdl, "tmp_files/old/eeg_cort_mdl")
+        dm.save(cort_mdl, TMP_PATH + "eeg_cort_mdl")
     else:
-        cort_mdl = dm.load("tmp_files/old/eeg_cort_mdl")
+        cort_mdl = dm.load(TMP_PATH + "eeg_cort_mdl")
     
-    if (os.path.exists("tmp_files/old/eeg_fwd_sol") == False):
+    if (os.path.exists(TMP_PATH + "eeg_fwd_sol") == False):
         fwd_sol = finnpy.src_rec.fwd_mdl.compute(bem_mdl, cort_mdl, coreg, "EEG", ["1020", ch_names])
-        dm.save(fwd_sol, "tmp_files/old/eeg_fwd_sol")
+        dm.save(fwd_sol, TMP_PATH + "eeg_fwd_sol")
     else:
-        fwd_sol = dm.load("tmp_files/old/eeg_fwd_sol")
-    if (os.path.exists("tmp_files/old/eeg_rest_fwd_sol") == False):
+        fwd_sol = dm.load(TMP_PATH + "eeg_fwd_sol")
+    if (os.path.exists(TMP_PATH + "eeg_rest_fwd_sol") == False):
         rest_fwd_sol = finnpy.src_rec.fwd_mdl.restrict(cort_mdl, fwd_sol, coreg)
-        dm.save(rest_fwd_sol, "tmp_files/old/eeg_rest_fwd_sol")
+        dm.save(rest_fwd_sol, TMP_PATH + "eeg_rest_fwd_sol")
     else:
-        rest_fwd_sol = dm.load("tmp_files/old/eeg_rest_fwd_sol")
-    if (os.path.exists("tmp_files/old/eeg_inv_mdl") == False):
+        rest_fwd_sol = dm.load(TMP_PATH + "eeg_rest_fwd_sol")
+    if (os.path.exists(TMP_PATH + "eeg_inv_mdl") == False):
         inv_mdl = finnpy.src_rec.inv_mdl.compute(sen_cov, rest_fwd_sol, "EEG", ["1020", ch_names])
-        dm.save(inv_mdl, "tmp_files/old/eeg_inv_mdl")
+        dm.save(inv_mdl, TMP_PATH + "eeg_inv_mdl")
     else:
-        inv_mdl = dm.load("tmp_files/old/eeg_inv_mdl")
+        inv_mdl = dm.load(TMP_PATH + "eeg_inv_mdl")
     
-    if (os.path.exists("tmp_files/old/eeg_subj_to_fsavg_mdl") == False):
+    if (os.path.exists(TMP_PATH + "eeg_subj_to_fsavg_mdl") == False):
         subj_to_fsavg_mdl = finnpy.src_rec.subj_to_fsavg.compute(cort_mdl, ANATOMY_PATH, SUBJ_NAME, FS_PATH, False)
-        dm.save(subj_to_fsavg_mdl, "tmp_files/old/eeg_subj_to_fsavg_mdl")
+        dm.save(subj_to_fsavg_mdl, TMP_PATH + "eeg_subj_to_fsavg_mdl")
     else:
-        subj_to_fsavg_mdl = dm.load("tmp_files/old/eeg_subj_to_fsavg_mdl")
+        subj_to_fsavg_mdl = dm.load(TMP_PATH + "eeg_subj_to_fsavg_mdl")
     
     src_data = finnpy.src_rec.inv_mdl.apply(ds_sensor_data, inv_mdl)
     
-    #===========================================================================
-    # print("Plot 1")
-    # color_data = np.mean(np.abs(src_data), axis = 1)
-    # psr.plot_subj_space(cort_mdl, color_data, "EEG", ["1020", ch_names], coreg, ch_names)
-    #===========================================================================
+    print("Plot 1")
+    color_data = np.mean(np.abs(src_data), axis = 1)
+    psr.plot_subj_space(cort_mdl, color_data, "EEG", ["1020", ch_names], coreg, ch_names)
      
     print("Plot 2")
     src_fsavg_data = finnpy.src_rec.subj_to_fsavg.apply(subj_to_fsavg_mdl, src_data)

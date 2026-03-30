@@ -11,6 +11,7 @@ import multiprocessing
 import tests.tools
 import time
 import os
+import sys
 
 import finnpy.src_rec.sen_cov
 import finnpy.src_rec.extract_anatomy
@@ -20,46 +21,71 @@ import finnpy.src_rec.cort_mdl
 import finnpy.src_rec.fwd_mdl
 import finnpy.src_rec.inv_mdl
 import shutil
+import datetime
 
+if (len(sys.argv) != 3):
+    raise AssertionError("Subject name required, can be 'MNE' or 'Z446'. Mode required, can be 'finnpy' or 'mne'")
 
-FS_PATH = "/usr/local/freesurfer/7.4.1/"
-ANATOMY_PATH = "/mnt/data/Professional/LMU/data/Finnpy20/raw_data/public_data/anatomy"
+SUBJ_NAME = sys.argv[1]
+MODE = sys.argv[2]
+
+FS_PATH = "/workspace/tests/data/freesurfer/7.4.1/"
+ANATOMY_PATH = "/workspace/tests/data/benchmark/anatomy"
 FS_LICENSE = "/usr/local/freesurfer/7.4.1/license.txt"
-#SUBJ_NAME = "Z446"
-SUBJ_NAME = "MNE"
-MODE = "finnpy"
-#MODE = "mne"
-if (SUBJ_NAME == "Z446"):
-    FIF_FILE = "/mnt/data/Professional/LMU/data/Finnpy20/raw_data/public_data/raw/sub-01_task-audiovisual_run-01_meg.fif"
-    T1_PATH = "/mnt/data/Professional/LMU/data/Finnpy20/raw_data/public_data/T1/sub-01_T1w.nii"
-elif(SUBJ_NAME == "MNE"):
-    FIF_FILE = "/mnt/data/Professional/LMU/data/Finnpy20/raw_data/public_data/raw/sub-Z446_task-vowels_run-01_meg.fif"
-    T1_PATH = "/mnt/data/Professional/LMU/data/Finnpy20/raw_data/public_data/T1/sub-Z446_T1w.nii"
-    VERBOSE_LVL = "Error"
+
+#===============================================================================
+# SUBJ_NAME = "Z446"
+# SUBJ_NAME = "MNE"
+# MODE = "finnpy"
+# MODE = "mne"
+#===============================================================================
+
+#===============================================================================
+# if (SUBJ_NAME == "MNE"):
+#     FIF_FILE = "/mnt/data/Professional/LMU/data/Finnpy20/raw_data/public_data/raw/sub-01_task-audiovisual_run-01_meg.fif"
+#     T1_PATH = "/mnt/data/Professional/LMU/data/Finnpy20/raw_data/public_data/T1/sub-01_T1w.nii"
+# elif(SUBJ_NAME == "Z446"):
+#     FIF_FILE = "/mnt/data/Professional/LMU/data/Finnpy20/raw_data/public_data/raw/sub-Z446_task-vowels_run-01_meg.fif"
+#     T1_PATH = "/mnt/data/Professional/LMU/data/Finnpy20/raw_data/public_data/T1/sub-Z446_T1w.nii"
+#===============================================================================
+    
+if (SUBJ_NAME == "MNE"):
+    FIF_FILE = "/workspace/tests/data/benchmark/meg/MNE_Data.fif"
+    T1_PATH = "/workspace/tests/data/benchmark/anatomy/raw/MNE_T1w.nii"
+elif(SUBJ_NAME == "Z446"):
+    FIF_FILE = "/workspace/tests/data/benchmark/meg/Z446_Data.fif"
+    T1_PATH = "/workspace/tests/data/benchmark/anatomy/raw/Z446_T1w.nii"
+    
+VERBOSE_LVL = "Error"
+LIB_PATH = "/workspace/tests/data/benchmark/finnpy/extensions/ex_eigen_decomp/build/libex_eigen_decomp_release.so"
 
 def prep():
     finnpy.src_rec.extract_anatomy.init_paths(FS_PATH, ANATOMY_PATH)
     finnpy.src_rec.extract_anatomy.extract_mri(ANATOMY_PATH, SUBJ_NAME, T1_PATH, overwrite = True)
+    finnpy.src_rec.extract_anatomy.get_head_model(ANATOMY_PATH, SUBJ_NAME)
+    finnpy.src_rec.extract_anatomy.get_skull_skin(ANATOMY_PATH, SUBJ_NAME, preflood_height = 25, overwrite = True)
     
-def recon_finnpy(subj_name):
+def recon_finnpy(subj_name, state_flag):
+    state_flag.value = 0
     threadpoolctl.threadpool_limits(1, user_api='blas')
     
     finnpy.src_rec.extract_anatomy.init_paths(FS_PATH, ANATOMY_PATH, None, None, FS_LICENSE)
-    finnpy.src_rec.extract_anatomy.get_head_model(ANATOMY_PATH, subj_name)
-    finnpy.src_rec.extract_anatomy.get_skull_skin(ANATOMY_PATH, subj_name, preflood_height = 25, overwrite = True)
-    print("watershed")
     
-    pre_data = mne.io.read_raw_fif(FIF_FILE)
+    pre_data = mne.io.read_raw_fif(FIF_FILE, verbose = "ERROR")
     sensor_data = pre_data.get_data(); fs = pre_data.info["sfreq"]
     ch_names = pre_data.ch_names
     ch_types = pre_data.get_channel_types()
     mag_chs = np.argwhere(np.asarray(ch_types) == "mag").squeeze(1); grad_chs = np.argwhere(np.asarray(ch_types) == "grad").squeeze(1)
     valid_chs = np.concatenate((mag_chs, grad_chs)); valid_chs = np.sort(valid_chs)
     sensor_data = sensor_data[valid_chs, :]; ch_names = (np.asarray(ch_names)[valid_chs]).tolist(); ch_types = (np.asarray(ch_types)[valid_chs]).tolist()
-    print("data")
+    sensor_data = sensor_data.T
+    print("data"); state_flag.value = 1
     
-    sen_cov = finnpy.src_rec.sen_cov.run(sensor_data.T, fs, "MEG", np.ones(sensor_data.shape[0]), ch_names, np.asarray(ch_types),  
-                                     fast_eigendecomp_path = "/mnt/data/Professional/projects/finnpy/latest/finnpy_ext_eigen_decomp/Debug/libfinnpy_ext_eigen_decomp.so",
+    time.sleep(15)
+    print("start"); state_flag.value = 2
+    
+    sen_cov = finnpy.src_rec.sen_cov.run(sensor_data, fs, "MEG", ch_names, np.asarray(ch_types),  
+                                     fast_eigendecomp_path = LIB_PATH,
                                      float_sz = 64)
     print("sen_cov")
 
@@ -68,9 +94,12 @@ def recon_finnpy(subj_name):
     cort_mdl = finnpy.src_rec.cort_mdl.get(ANATOMY_PATH, subj_name, "MEG", coreg, bem_mdl); print("cort")
     fwd_sol = finnpy.src_rec.fwd_mdl.compute(bem_mdl, cort_mdl, coreg, "MEG", FIF_FILE); print("fwd")
     rest_fwd_sol = finnpy.src_rec.fwd_mdl.restrict(cort_mdl, fwd_sol, coreg); print("rest")
-    _ = finnpy.src_rec.inv_mdl.compute(sen_cov, rest_fwd_sol, "MEG", FIF_FILE); print("inv")
+    inv = finnpy.src_rec.inv_mdl.compute(sen_cov, rest_fwd_sol, "MEG", FIF_FILE);
+    print("inv")
+    state_flag.value = 3
 
-def recon_mne(subj_name):
+def recon_mne(subj_name, state_flag):
+    state_flag.value = 0
     threadpoolctl.threadpool_limits(1, user_api='blas')
     
     os.environ["FREESURFER_HOME"]   = FS_PATH
@@ -84,18 +113,25 @@ def recon_mne(subj_name):
 
     mne.set_config("FREESURFER_HOME", FS_PATH)
     raw = mne.io.read_raw_fif(FIF_FILE, preload = True, verbose = "ERROR")
-    print("data")
+    print("data"); state_flag.value = 1
     
-    sensor_noise_cov = mne.compute_raw_covariance(raw, reject = dict(grad=4000e-12, mag=4e-11), method = "empirical", verbose = "ERROR", n_jobs = 30)
+    time.sleep(15)
+    print("start"); state_flag.value = 2
+    
+    sensor_noise_cov = mne.compute_raw_covariance(raw, reject = dict(grad=4000e-12, mag=4e-11), method = "empirical", verbose = "ERROR", n_jobs = 1)
     print("sen_cov")
     
-    src_space = mne.setup_source_space(subject = subj_name, spacing = "oct6", surface = "white", subjects_dir = ANATOMY_PATH, add_dist = True, n_jobs = 1, verbose = VERBOSE_LVL)
+    src_space = mne.setup_source_space(subject = subj_name, spacing = "oct6", surface = "white", subjects_dir = ANATOMY_PATH,
+                                       add_dist = True, n_jobs = 1, verbose = VERBOSE_LVL)
     
-    mne.bem.make_watershed_bem(subject = subj_name, subjects_dir = ANATOMY_PATH, overwrite = True, volume = "T1",
-                               atlas = False, gcaatlas = False, preflood = 25, show = False,
-                               copy = False, T1 = None, brainmask = "ws.mgz", verbose = VERBOSE_LVL)
+    # Needs to be deactivated to prevent an unnecessary external FS call.
+    #===========================================================================
+    # mne.bem.make_watershed_bem(subject = subj_name, subjects_dir = ANATOMY_PATH, overwrite = False, volume = "T1",
+    #                            atlas = False, gcaatlas = False, preflood = 25, show = False,
+    #                            copy = False, T1 = None, brainmask = "ws.mgz", verbose = VERBOSE_LVL)
+    #===========================================================================
     conductivity = (0.3,)
-    print("watershed")
+    #print("watershed")
     
     bem_model = mne.make_bem_model(subject = subj_name, ico = 4, conductivity = conductivity, subjects_dir = ANATOMY_PATH, verbose = VERBOSE_LVL)
     bem_solution = mne.make_bem_solution(bem_model, verbose = VERBOSE_LVL)
@@ -118,6 +154,7 @@ def recon_mne(subj_name):
     inv = mne.minimum_norm.make_inverse_operator(info, fwd, sensor_noise_cov, loose = "auto", depth = None,
                                                  fixed = True, rank = "full", use_cps = True, verbose = VERBOSE_LVL)
     print("inv")
+    state_flag.value = 3
 
 def main():
     
@@ -126,13 +163,18 @@ def main():
         return
     
     running_flag = multiprocessing.Value('b', 1)
-    mem_track_process = multiprocessing.Process(target = tests.tools.track_memory_usage, args = [running_flag, MODE])
+    state_flag = multiprocessing.Value('i', -1)
+    now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    mem_track_process = multiprocessing.Process(target = tests.tools.track_memory_usage, args = [running_flag,
+                                                                                                 "../logs/" + MODE + "_" + SUBJ_NAME + "_" + now_str, 
+                                                                                                 state_flag])
     
     shutil.copytree(ANATOMY_PATH + "/" + SUBJ_NAME, ANATOMY_PATH + "/" + SUBJ_NAME + "_" + MODE)
-    recon_process = multiprocessing.Process(target = recon_finnpy if MODE == "finnpy" else recon_mne, args = [SUBJ_NAME + "_" + MODE])
+    recon_process = multiprocessing.Process(target = recon_finnpy if MODE == "finnpy" else recon_mne, args = [SUBJ_NAME + "_" + MODE,
+                                                                                                              state_flag])
      
     mem_track_process.start()
-    time.sleep(1)
+    time.sleep(10)
     recon_process.start()
      
     recon_process.join()
@@ -144,5 +186,6 @@ def main():
 
 #prep()
 main()
-#recon_finnpy()
+#recon_finnpy(SUBJ_NAME)
 #recon_mne()
+
